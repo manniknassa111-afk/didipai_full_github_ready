@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<title>DIDIPAI Presale</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+body {
+    margin:0;
+    padding:0;
+    font-family:Arial;
+    background:#0d0d12;
+    color:white;
+}
+header {
+    padding:20px;
+    background:#11131a;
+    text-align:center;
+    font-size:26px;
+    font-weight:bold;
+}
+.container {
+    max-width:550px;
+    margin:40px auto;
+    background:#1d1f29;
+    padding:30px;
+    border-radius:15px;
+    box-shadow:0 0 15px rgba(0,0,0,0.5);
+}
+input {
+    width:100%;
+    padding:14px;
+    border-radius:10px;
+    border:none;
+    margin-top:10px;
+    font-size:18px;
+}
+button {
+    width:100%;
+    padding:15px;
+    margin-top:15px;
+    border:none;
+    border-radius:12px;
+    font-size:18px;
+    cursor:pointer;
+    font-weight:bold;
+}
+#connectBtn { background:#3273ff; color:white; }
+#buyBtn { background:#00c268; color:black; font-weight:bold; }
+
+#wallet {
+    margin-top:15px;
+    font-size:16px;
+    opacity:0.8;
+    text-align:center;
+}
+
+/* modal */
+#overlay {
+    display:none;
+    position:fixed;
+    top:0;left:0;
+    width:100%;height:100%;
+    background:rgba(0,0,0,0.65);
+    align-items:center;
+    justify-content:center;
+}
+#modal {
+    background:#1d1f29;
+    padding:25px;
+    border-radius:15px;
+    text-align:center;
+    width:80%;
+    max-width:360px;
+    box-shadow:0 0 10px rgba(0,0,0,0.5);
+}
+</style>
+</head>
+
+<body>
+
+<header>DIDIPAI Presale</header>
+
+<div class="container">
+    <h2>Купить токены DIDI</h2>
+
+    <label>Введите сумму BNB:</label>
+    <input id="bnbInput" type="number" step="0.001" placeholder="0.1" />
+
+    <button id="buyBtn">Купить токены</button>
+    <button id="connectBtn">Подключить MetaMask</button>
+
+    <div id="wallet">Кошелек: <span id="walletAddress">не подключен</span></div>
+</div>
+
+<!-- modal -->
+<div id="overlay">
+  <div id="modal">
+    <div id="modalContent" style="font-size:18px;">...</div>
+  </div>
+</div>
+
+<!-- Web3 -->
+<script src="https://cdn.jsdelivr.net/npm/web3/dist/web3.min.js"></script>
+
+<script>
+/* ===== Адреса контрактов ===== */
+const PRESALE = "0x22253069F569aAa07f285fb7629F2c615380Fe76";
+const TOKEN   = "0xeE992C5e008CEd3357953d020d422C5FC826C494";
+
+/* ===== ABI пресейла ===== */
+const ABI = [
+  {"inputs":[{"internalType":"address","name":"tokenAddress","type":"address"}],"stateMutability":"nonpayable","type":"constructor"},
+  {"anonymous":false,"inputs":[{"indexed":true,"internalType":"address","name":"buyer","type":"address"},{"indexed":false,"internalType":"uint256","name":"amountBNB","type":"uint256"},{"indexed":false,"internalType":"uint256","name":"amountTokens","type":"uint256"}],"name":"TokensPurchased","type":"event"},
+  {"anonymous":false,"inputs":[{"indexed":false,"internalType":"uint256","name":"unsoldTokensBurned","type":"uint256"}],"name":"PresaleEnded","type":"event"},
+  {"inputs":[],"name":"buyTokens","outputs":[],"stateMutability":"payable","type":"function"},
+  {"inputs":[],"name":"endPresale","outputs":[],"stateMutability":"nonpayable","type":"function"},
+  {"inputs":[],"name":"isActive","outputs":[{"internalType":"bool","name":"","type":"bool"}],"stateMutability":"view","type":"function"},
+  {"inputs":[],"name":"presaleCap","outputs":[{"internalType":"uint256","name":"","type":"uint256"}],"stateMutability":"view","type":"function"},
+  {"inputs":[],"name":"rate","outputs":[{"internalType":"uint256","name":"","type":"uint256"}],"stateMutability":"view","type":"function"},
+  {"inputs":[{"internalType":"uint256","name":"_rate","type":"uint256"}],"name":"setRate","outputs":[],"stateMutability":"nonpayable","type":"function"},
+  {"inputs":[],"name":"token","outputs":[{"internalType":"contract IERC20","name":"","type":"address"}],"stateMutability":"view","type":"function"},
+  {"inputs":[],"name":"totalSold","outputs":[{"internalType":"uint256","name":"","type":"uint256"}],"stateMutability":"view","type":"function"},
+  {"inputs":[{"internalType":"address payable","name":"to","type":"address"}],"name":"withdrawBNB","outputs":[],"stateMutability":"nonpayable","type":"function"},
+  {"stateMutability":"payable","type":"receive"}
+];
+
+let web3;
+let account;
+let presale;
+
+/* ===== Подключение MetaMask ===== */
+async function connect() {
+    if (!window.ethereum) {
+        alert("Установите MetaMask!");
+        return;
+    }
+
+    await ethereum.request({ method: "eth_requestAccounts" });
+    web3 = new Web3(window.ethereum);
+
+    const accs = await web3.eth.getAccounts();
+    account = accs[0];
+
+    presale = new web3.eth.Contract(ABI, PRESALE);
+
+    document.getElementById("walletAddress").innerText =
+        account.slice(0,6) + "..." + account.slice(-4);
+}
+
+/* ===== Покупка токенов ===== */
+async function buy() {
+    if (!account) return alert("Подключите MetaMask");
+
+    const bnb = parseFloat(document.getElementById("bnbInput").value);
+    if (!bnb || bnb <= 0) return alert("Введите сумму BNB");
+
+    const value = web3.utils.toWei(bnb.toString(), "ether");
+
+    try {
+        document.getElementById("modalContent").innerText = "Подтвердите транзакцию...";
+        document.getElementById("overlay").style.display = "flex";
+
+        await presale.methods.buyTokens().send({
+            from: account,
+            value: value
+        });
+
+        document.getElementById("modalContent").innerText = "Покупка успешна 🎉";
+        setTimeout(() => {
+            document.getElementById("overlay").style.display = "none";
+        }, 1200);
+
+    } catch (err) {
+        document.getElementById("modalContent").innerText = "Ошибка: " + err.message;
+        setTimeout(() => {
+            document.getElementById("overlay").style.display = "none";
+        }, 1800);
+    }
+}
+
+document.getElementById("connectBtn").onclick = connect;
+document.getElementById("buyBtn").onclick = buy;
+</script>
+
+</body>
+</html>
